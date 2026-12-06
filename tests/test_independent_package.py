@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import redirect_stderr
+from io import StringIO
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -33,6 +35,7 @@ from ai_manuscript_repair.cli import build_parser
 from ai_manuscript_repair.pipeline import parse_pages
 from ai_manuscript_repair.review import (
     DirectBatch,
+    build_direct_batches,
     consolidate_clusters,
     run_reviews,
     validate_direct_review,
@@ -60,6 +63,54 @@ def build_fixture(path: Path) -> None:
 
 
 class IndependentPackageTests(unittest.TestCase):
+    def test_minimum_is_optional_and_cli_requires_a_positive_integer(self) -> None:
+        parser = build_parser()
+        args = ["source.pdf", "--output-dir", "output"]
+        self.assertIsNone(parser.parse_args(args).min_edits_per_page)
+        self.assertEqual(parser.parse_args(args + ["--min-edits-per-page", "5"]).min_edits_per_page, 5)
+        with redirect_stderr(StringIO()):
+            for value in ["0", "-1", "bad"]:
+                with self.subTest(value=value), self.assertRaises(SystemExit):
+                    parser.parse_args(args + ["--min-edits-per-page", value])
+
+    def test_minimum_uses_fresh_cache_and_does_not_cap_or_retry_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.pdf"
+            build_fixture(source)
+            packets = extract_page_packets(source)
+            calls = []
+
+            class FakeReviewer:
+                def __init__(self, *, min_edits_per_page=None, **kwargs):
+                    self.minimum = min_edits_per_page
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *args):
+                    pass
+
+                async def direct(self, batch):
+                    calls.append(self.minimum)
+                    spans = ["用AI", "模拟", "采访者", "生成", "完整", "访谈问题"]
+                    return DirectBatchReview(
+                        batch_id=batch.batch_id,
+                        reviews=[DirectPageReview(
+                            packet_id=p.packet_id, pdf_page_index=p.pdf_page_index,
+                            edits=[dict(original_text=s, corrected_text=s+"X", category="wording", reason="fixture") for s in spans] if p.pdf_page_index == 0 else [],
+                        ) for p in batch.packets if p.packet_id in batch.core_packet_ids],
+                    ), {}
+
+            with patch("ai_manuscript_repair.review.CodexReviewer", FakeReviewer):
+                asyncio.run(run_reviews(packets, root / "result"))
+                result, _ = asyncio.run(run_reviews(packets, root / "result", min_edits_per_page=5))
+                asyncio.run(run_reviews(packets, root / "result", min_edits_per_page=5))
+            self.assertEqual(calls, [None, 5])
+            self.assertEqual([len(r.edits) for r in result[0].reviews], [6, 0])
+            hashes = [build_direct_batches(packets, min_edits_per_page=n)[0].review_sha256 for n in [None, 5, 6]]
+            self.assertEqual(len(set(hashes)), 3)
+
     def test_direct_review_accepts_page_text_when_glyph_placement_fails(self) -> None:
         packet = PagePacket(
             packet_id="AMR-P0001",

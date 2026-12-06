@@ -10,6 +10,46 @@ The method therefore separates the scope of understanding from the scope of
 intervention: contextual understanding may be broad, while every visible edit
 must remain local and minimal.
 
+## Expression validity and charitable interpretation
+
+Judge what the source actually expresses. Recoverable authorial intent is an
+aid to choosing a repair, not evidence that the original expression is sound.
+An understandable topic or emotional impression does not by itself establish
+that the source's wording and relations hold.
+
+Normal reading can resolve ellipsis, idiom and figurative language through
+context; it need not demand literal possibility or explicit statement of every
+relation. Distinguish that from silently replacing a core action, changing an
+object or property, supplying an important relation without textual support,
+or overlooking a contradiction to make the passage work. Report the concrete
+fault rather than treating conversational tone, unfamiliar wording or multiple
+meanings as faults in themselves.
+
+Minimality constrains the edit, not the scope of judgment. Read enough of the
+sentence, adjacent sentences or paragraph to identify a fault before selecting
+the smallest sufficient replacement. A repair involving a predicate or clause
+relation does not automatically become structural rewriting.
+
+Preserve the author's information, position and valid expressive choices.
+Respect for tone and rhetoric does not exempt a language fault, and repairing
+one need not preserve the rhetorical device that carries it. Do not pursue
+formalization, conversationalization or a blacklist of stereotypical AI words.
+
+The internal reason should identify the source expression and its specific
+incompatibility within the sentence or context. Labels such as awkward,
+empty or AI-like are insufficient alone. The replacement must repair that
+fault rather than merely supply a different fluent phrase. Apply these
+principles within the same first-pass judgment, without requiring per-passage
+paraphrases. Run one direct-review pass by default. Additional review is a
+human-directed task decision, not an automatic response to suspected omissions
+or low finding counts. It must not be used to suppress earlier findings.
+
+Keep known manuscript faults outside the production prompt. Prioritize
+reducing omissions; do not tighten reporting merely because earlier runs
+produced acceptable false positives. Evaluate recall against independently
+marked omissions across writing styles, using separate tuning and evaluation
+samples. A higher edit count alone does not establish completeness.
+
 ## Default and optional intervention
 
 ### Direct repair

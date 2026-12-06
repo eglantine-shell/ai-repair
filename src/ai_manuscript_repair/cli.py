@@ -9,6 +9,13 @@ from pypdf import PdfReader
 from ai_manuscript_repair.pipeline import parse_pages, run_pipeline
 
 
+def positive_integer(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -25,6 +32,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--context-pages", type=int, default=1)
     parser.add_argument("--retries", type=int, default=1)
+    parser.add_argument(
+        "--min-edits-per-page", type=positive_integer,
+        help="request at least this many edits per text page; no minimum by default",
+    )
+    parser.add_argument(
+        "--supplement-unmarked", action="store_true",
+        help="after the first pass, review only unmarked source spans and merge findings",
+    )
     parser.add_argument(
         "--include-consistency",
         action="store_true",
@@ -54,6 +69,8 @@ def main() -> None:
             context_pages=args.context_pages,
             retries=args.retries,
             include_consistency=args.include_consistency,
+            min_edits_per_page=args.min_edits_per_page,
+            supplement_unmarked=args.supplement_unmarked,
         )
     except Exception as exc:
         raise SystemExit(str(exc)) from exc

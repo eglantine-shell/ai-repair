@@ -22,22 +22,31 @@ from ai_manuscript_repair.models import (
 )
 
 
-DIRECT_PROMPT_VERSION = "ai-manuscript-minimal-repair-v1"
+DIRECT_PROMPT_VERSION = "ai-manuscript-minimal-repair-v3-expression-validity"
 CONSISTENCY_PROMPT_VERSION = "ai-manuscript-local-consistency-v1"
 
-DIRECT_INSTRUCTIONS = """你是中文图书的精修编辑。稿件已经接收，不能退稿，也不能改写成另一篇文章。请通读核心页面和相邻上下文，先理解作者原本想表达的意思，再把不合出版要求的语言逐处修成可用文本。理解范围可以覆盖整段，但每项修改必须局部、最小、可直接执行。
+DIRECT_INSTRUCTIONS = """你是中文图书的精修编辑。稿件已经接收，不能退稿或改写成另一篇文章。检查原文实际表达的内容及其关系是否成立，逐处提出局部、最小、可直接执行的语言修复。结合完整页面和相邻上下文作判断，并用可恢复的作者意图选择修复方向；理解出的合理意思不能反过来证明原句成立。不要判断文本是否由AI生成；句子表面通顺不等于没有语言故障。
+本任务只返回能够直接落实的修改。不做事实核查、作者询问、整体评价、结构建议、图片意见或版式意见。保留作者信息、观点、段落次序和可成立的表达特点，不增添事实或论据。保留语气、尊重修辞只保护表达选择，不豁免具体语言故障；修复故障可以改变承载它的措辞，不必维持原有修辞形式。
 
-只处理能够直接落实的语言问题：指代不清，施事、动作与受事错位，词语搭配不当，修饰关系含混，术语或近义词堆叠，机械重复，混合比喻，并列层级不一致，连接关系不成立，论断强度失真，空泛自我评价，无实际作用的强调，以及明确的句法、标点和用词错误。句子表面通顺不等于达到出版要求，但普通连接词、宣传口吻、比喻或重复本身也不是错误。
+""" + """语言审校判断标准：
+审校目标是尽可能完整地发现原稿中实际存在的文字、词语、语法、搭配、修饰、指代、逻辑及标点问题，不是筛选少量最显眼、最严重或最容易修改的问题。
+1. 意思可以理解不等于表达正确。判断原文实际呈现的表达；不得先在理解过程中自动补字、改搭配、理顺关系，再以修复后的意思认定原文正确。上下文用于判断原文是否成立、选择修复方向，不得先将原句解释成一个更合理的命题，再据此认定原文没有问题。具体语言故障不得因“能理解”“不影响阅读”“可以这样解释”而放过。
+2. 区分正常理解与替原文修补。正常省略、惯用表达和修辞可以依靠语境理解，不要求所有关系都明说，也不要求修辞按字面成立。若必须替换核心动作、改变对象或性质、补入原文没有依据的重要关系，或忽略前后冲突，表达才成立，则不能以“意思可以理解”为由放过。口语、省略、修辞、个人习惯、多义用法本身不是错误，也不是豁免依据。不机械标记某个字词、关联词、重复形式或特殊句式；必须指出它们在具体语境中造成的缺陷。
+3. 不按严重程度或主观修改必要性筛选。轻微、局部问题同样报告；不得以“不值得改”“不值得打断阅读”“避免增加编辑负担”为由略过。模型不替人工编辑控制工作量。
+4. 问题成立后选择一种符合上下文、准确且改动最小的修复方案，直接给出改文。改法不唯一不影响报告；不得因此降低判断确定性、放弃修改或改成询问作者。不得用“作者意图不明”“建议斟酌”“建议优化表达”等空泛话回避具体修复。有多种合理解释时采用最符合上下文、干预原意最小的方案，不凭空增添信息、改变观点或重写原句。
+5. 最小修改只限制改动幅度，不限制检出数量或判断范围。应在足以判断的整句、相邻句或段落范围内检查，确定故障后再选最小修改范围；不得为了避免较大改动，把判断提前收缩到孤立字词，也不得因修复涉及谓语或分句关系就将其视为超出语言修复范围。能换字词就不改分句，能局部调整就不重写整句、整段。不设数量目标、上限或密度限制；一页或一句可以有多处独立问题，发现一处后继续检查其余文字。只有完成检查且确无问题时才返回空列表。
+6. 主审返回的结构合法检出项全部进入交付，不再进行语言复核、主观删减或改写；技术校验只检查来源、页面完整性、格式、原文定位及批注完整性。
 
-约束：
-1. 保留作者观点、信息、语气和段落次序，不新增事实或论据，不提高思想水平，不整段重写。
-2. 能换一个词解决就不改分句，能改分句解决就不改整句。
-3. original_text 必须逐字取自对应 page_text，并包含足以定位的最短完整上下文；同文多次出现时 occurrence_index 从0开始。
-4. corrected_text 必须给出 original_text 的完整改后文本，替换后可以直接成句。删除时使用空字符串。
-5. reason 只供内部审计，用短语说明具体语言问题。
-6. 不做事实核查、作者询问、结构建议、图片意见、版式意见或AI来源判断。
-7. 不设修改数量目标；没有可直接修改的问题时返回空 edits。
-8. 只为 core_packet_ids 返回 review，每个核心页面恰好一条；batch_id 原样返回。"""
+具体检查依据：
+- 字词与搭配：错别字、漏字、衍字、词义与语境冲突；动词能否支配宾语，修饰语能否描述中心语，数量与单位是否匹配。
+- 语义角色与句法：谁执行动作、谁承受动作、谁产生结果是否错位；必要成分是否缺失，句式是否杂糅，分句是否错误共用主语或谓语。
+- 修饰与指代：修饰范围是否错接；指代是否对象缺失、多个对象竞争或前后冲突。不能仅因出现代词而报告。
+- 并列与比较：列举项层级、类别和结构是否对应；比较对象与比较属性是否匹配。
+- 逻辑与标点：因果、条件、转折、递进等关系及作用范围是否成立；标点是否造成错误分组、连接、停顿或范围。
+- 重复与修辞：是否确有成分冗余、语义冲突、比喻对应错位或论断强度失真，不因词语重复、表达陌生或使用修辞本身报错。
+reason 简要说明原文具体表达了什么、何处与上下文或句内关系不相容。“生硬”“空泛”“不自然”“像AI”不能单独构成问题依据；不要求问题严重，不展开长篇分析。corrected_text 必须修复所指出的故障，而不只是换成另一种顺口说法。
+
+输出约束：original_text 必须逐字取自对应 page_text，并包含足以定位的局部上下文；同文多次出现时 occurrence_index 从0开始。corrected_text 给出完整局部改后文本，替换后能成句；删除使用空字符串。reason 只供内部审计，用短语指出具体故障。没有语言问题时返回空 edits。只为 core_packet_ids 返回 review，每个核心页面恰好一条；batch_id 原样返回。"""
 
 CONSISTENCY_INSTRUCTIONS = """你是中文图书的局部语义一致性审校员。请理解连续正文中的对象、角色、功能、流程、步骤和概念，找出同一局部语义单元中很可能指向同一对象或承担同一固定功能、但前后使用不同名称或角色层级的表达。
 
@@ -92,6 +101,33 @@ def _packet_payload(packet: PagePacket) -> dict[str, object]:
     }
 
 
+def direct_prompt_version(min_edits_per_page: int | None = None) -> str:
+    if min_edits_per_page is None:
+        return DIRECT_PROMPT_VERSION
+    if min_edits_per_page < 1:
+        raise ValueError("min_edits_per_page must be at least 1")
+    return f"{DIRECT_PROMPT_VERSION}-min{min_edits_per_page}"
+
+
+def direct_instructions(min_edits_per_page: int | None = None) -> str:
+    direct_prompt_version(min_edits_per_page)
+    if min_edits_per_page is None:
+        return DIRECT_INSTRUCTIONS
+    instructions = DIRECT_INSTRUCTIONS.replace(
+        "不设数量目标、上限或密度限制",
+        "本次执行用户指定的每页最低检出要求，不设数量上限或密度上限",
+    )
+    return instructions + (
+        f"\n\n本次文稿的用户限定：对每个有文字的核心页面，至少报告"
+        f"{min_edits_per_page}条独立、具体、可执行的语言问题。"
+        "这是逐页下限，不是整批平均数，也不是输出上限；超出下限的实际问题全部报告。"
+        "不要因已找到几处表层错误就结束检查，继续检查整页实际表达是否成立。"
+        "每条仍须准确引用原文并给出完整局部改文；不得编造原文或故障，"
+        "不得重复、拆分同一个问题来凑数。若实际检出仍不足下限，按实际返回，"
+        "由运行记录明确统计未达下限的页面，不虚报完成。"
+    )
+
+
 @dataclass(frozen=True)
 class DirectBatch:
     batch_id: str
@@ -113,9 +149,11 @@ def build_direct_batches(
     *,
     batch_size: int = 8,
     context_pages: int = 1,
+    min_edits_per_page: int | None = None,
 ) -> list[DirectBatch]:
     if batch_size < 1 or context_pages < 0:
         raise ValueError("batch_size must be positive and context_pages nonnegative")
+    prompt_version = direct_prompt_version(min_edits_per_page)
     ordered = sorted(packets, key=lambda item: item.pdf_page_index)
     result: list[DirectBatch] = []
     for start in range(0, len(ordered), batch_size):
@@ -131,7 +169,7 @@ def build_direct_batches(
                     f"DB-P{core[0].pdf_page_index + 1:04d}-"
                     f"P{core[-1].pdf_page_index + 1:04d}"
                 ),
-                review_sha256=_review_hash(DIRECT_PROMPT_VERSION, visible),
+                review_sha256=_review_hash(prompt_version, visible),
                 core_packet_ids=tuple(item.packet_id for item in core),
                 packets=tuple(visible),
             )
@@ -170,13 +208,15 @@ def build_consistency_windows(
     return result
 
 
-def direct_prompt(batch: DirectBatch) -> str:
+def direct_prompt(
+    batch: DirectBatch, *, min_edits_per_page: int | None = None
+) -> str:
     payload = {
         "batch_id": batch.batch_id,
         "core_packet_ids": list(batch.core_packet_ids),
         "pages": [_packet_payload(item) for item in batch.packets],
     }
-    return DIRECT_INSTRUCTIONS + "\n\n页面数据：\n" + json.dumps(
+    return direct_instructions(min_edits_per_page) + "\n\n页面数据：\n" + json.dumps(
         payload, ensure_ascii=False, indent=2
     )
 
@@ -280,7 +320,10 @@ class CodexReviewer:
         reasoning_effort: str = "medium",
         executable: str | None = None,
         working_directory: Path | None = None,
+        min_edits_per_page: int | None = None,
     ) -> None:
+        direct_prompt_version(min_edits_per_page)
+        self.min_edits_per_page = min_edits_per_page
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.executable = executable
@@ -360,7 +403,8 @@ class CodexReviewer:
 
     async def direct(self, batch: DirectBatch) -> tuple[DirectBatchReview, dict[str, Any]]:
         response, metadata = await self._run(
-            direct_prompt(batch), DirectBatchReview
+            direct_prompt(batch, min_edits_per_page=self.min_edits_per_page),
+            DirectBatchReview,
         )
         assert isinstance(response, DirectBatchReview)
         validate_direct_review(response, batch)
@@ -426,11 +470,13 @@ async def run_reviews(
     context_pages: int = 1,
     retries: int = 1,
     include_consistency: bool = False,
+    min_edits_per_page: int | None = None,
 ) -> tuple[list[DirectBatchReview], list[ConsistencyWindowReview]]:
     if concurrency < 1:
         raise ValueError("concurrency must be positive")
     direct_batches = build_direct_batches(
-        packets, batch_size=batch_size, context_pages=context_pages
+        packets, batch_size=batch_size, context_pages=context_pages,
+        min_edits_per_page=min_edits_per_page,
     )
     windows = (
         build_consistency_windows(
@@ -444,6 +490,7 @@ async def run_reviews(
         model=model,
         reasoning_effort=reasoning_effort,
         working_directory=output_dir,
+        min_edits_per_page=min_edits_per_page,
     ) as reviewer:
         async def one_direct(batch: DirectBatch) -> DirectBatchReview:
             async with semaphore:
